@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.1] - 2026-12-30
+
+- Publish through GitHub Actions OIDC trusted publishing with SLSA provenance attestations.
+- Document npm 12 staged-publishing first-publish behavior and the `0.0.0-stage` placeholder.
+
 ## [0.1.0] - 2026-12-30
 
 - Initial release: native `openuncensored` provider with OpenAI Chat Completions.
