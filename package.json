@@ -1,0 +1,55 @@
+{
+  "name": "pi-openuncensored-provider",
+  "version": "0.1.0",
+  "description": "OpenUncensored provider extension for Pi with live model discovery, verified login, routing headers, and exact billed cost reporting",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Zhuocheng-Lang/pi-openuncensored-provider.git"
+  },
+  "homepage": "https://github.com/Zhuocheng-Lang/pi-openuncensored-provider#readme",
+  "bugs": {
+    "url": "https://github.com/Zhuocheng-Lang/pi-openuncensored-provider/issues"
+  },
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "openuncensored",
+    "provider",
+    "uncensored"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "files": [
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@types/node": "^22.19.0",
+    "typescript": "^5.9.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "MPL-2.0"
+}
