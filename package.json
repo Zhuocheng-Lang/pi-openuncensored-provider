@@ -1,6 +1,6 @@
 {
   "name": "pi-openuncensored-provider",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "OpenUncensored provider extension for Pi with live model discovery, verified login, routing headers, and exact billed cost reporting",
   "repository": {
     "type": "git",

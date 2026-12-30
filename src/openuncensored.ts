@@ -10,7 +10,7 @@ export const OPENUNCENSORED_PROVIDER_ID = "openuncensored";
 export const OPENUNCENSORED_BASE_URL = "https://api.openuncensored.com/v1";
 export const OPENUNCENSORED_NAMES_URL = "https://openuncensored.com/models.md";
 export const OPENUNCENSORED_REQUEST_TIMEOUT_MS = 15_000;
-export const OPENUNCENSORED_DEFAULT_MAX_TOKENS = 32_768;
+export const OPENUNCENSORED_DEFAULT_MAX_TOKENS = 384_000;
 
 export type FetchImplementation = typeof globalThis.fetch;
 export type OpenUncensoredModel = Model<"openai-completions">;
@@ -22,6 +22,9 @@ export type OpenUncensoredModelDescriptor = {
 	input_modalities?: unknown;
 	output_modalities?: unknown;
 	context_length?: unknown;
+	max_completion_tokens?: unknown;
+	max_output_tokens?: unknown;
+	top_provider?: unknown;
 	pricing?: unknown;
 	tags?: unknown;
 	available?: unknown;
@@ -104,6 +107,13 @@ function positiveNumber(...values: unknown[]): number | undefined {
 	return undefined;
 }
 
+export function resolveOpenUncensoredDefaultMaxTokens(
+	explicit?: number,
+	environment: OpenUncensoredEnvironment = process.env,
+): number {
+	return Math.floor(positiveNumber(explicit, environment.OPENUNCENSORED_MAX_TOKENS) ?? OPENUNCENSORED_DEFAULT_MAX_TOKENS);
+}
+
 function perMillionPrice(value: unknown): number {
 	if (value === null || value === undefined || value === "" || typeof value === "boolean") return 0;
 	const parsed = Number(value);
@@ -159,7 +169,13 @@ function toPiModel(
 	if (!isChatDescriptor(descriptor)) return undefined;
 	const id = modelId(descriptor) as string;
 	const contextWindow = Math.floor(positiveNumber(descriptor.context_length) ?? 128_000);
-	const outputLimit = Math.floor(positiveNumber(defaultMaxTokens) ?? OPENUNCENSORED_DEFAULT_MAX_TOKENS);
+	const topProvider = isRecord(descriptor.top_provider) ? descriptor.top_provider : {};
+	const catalogOutputLimit = positiveNumber(
+		topProvider.max_completion_tokens,
+		descriptor.max_completion_tokens,
+		descriptor.max_output_tokens,
+	);
+	const outputLimit = Math.floor(catalogOutputLimit ?? positiveNumber(defaultMaxTokens) ?? OPENUNCENSORED_DEFAULT_MAX_TOKENS);
 	const inputModalities = strings(descriptor.input_modalities);
 	const hasVision = inputModalities.includes("image") || strings(descriptor.tags).includes("vision");
 	const input: ("text" | "image")[] = hasVision ? ["text", "image"] : ["text"];

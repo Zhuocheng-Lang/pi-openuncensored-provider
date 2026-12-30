@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.2] - 2026-12-30
+
+- Default model `maxTokens` raised from 32,768 to 384,000 (capped by `contextWindow`), because OpenUncensored model cards do not publish a per-model output limit and bill per actual generated tokens.
+- Prefer `top_provider.max_completion_tokens`, `max_completion_tokens`, or `max_output_tokens` from the catalog when present.
+- Add `OPENUNCENSORED_MAX_TOKENS` environment variable override for the fallback default `maxTokens`.
+
 ## [0.1.1] - 2026-12-30
 
 - Publish through GitHub Actions OIDC trusted publishing with SLSA provenance attestations.

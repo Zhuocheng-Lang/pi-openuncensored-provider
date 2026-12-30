@@ -15,6 +15,7 @@ import {
 	isOpenUncensoredOffline,
 	resolveInitialCredential,
 	resolveOpenUncensoredBaseUrl,
+	resolveOpenUncensoredDefaultMaxTokens,
 } from "./openuncensored.ts";
 import { createOpenUncensoredProvider, type OpenUncensoredProviderOptions } from "./provider.ts";
 
@@ -27,6 +28,7 @@ export {
 	isOpenUncensoredOffline,
 	parseModelDisplayNames,
 	resolveInitialCredential,
+	resolveOpenUncensoredDefaultMaxTokens,
 	validateOpenUncensoredApiKey,
 	OPENUNCENSORED_BASE_URL,
 	OPENUNCENSORED_DEFAULT_MAX_TOKENS,
@@ -79,7 +81,7 @@ export default async function openUncensoredExtension(
 				signal: AbortSignal.timeout(options.timeoutMs ?? OPENUNCENSORED_REQUEST_TIMEOUT_MS),
 				fetch: options.fetch,
 				timeoutMs: options.timeoutMs,
-				defaultMaxTokens: options.defaultMaxTokens,
+				defaultMaxTokens: resolveOpenUncensoredDefaultMaxTokens(options.defaultMaxTokens, environment),
 				namesUrl: options.namesUrl,
 			});
 		} catch {

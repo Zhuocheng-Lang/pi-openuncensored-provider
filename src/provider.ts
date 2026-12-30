@@ -25,6 +25,7 @@ import {
 	OPENUNCENSORED_PROVIDER_ID,
 	OPENUNCENSORED_REQUEST_TIMEOUT_MS,
 	resolveOpenUncensoredBaseUrl,
+	resolveOpenUncensoredDefaultMaxTokens,
 	validateOpenUncensoredApiKey,
 } from "./openuncensored.ts";
 
@@ -161,7 +162,7 @@ export function createOpenUncensoredProvider(
 	const baseUrl = resolveOpenUncensoredBaseUrl(options.baseUrl, environment);
 	const fetchImplementation = options.fetch ?? globalThis.fetch;
 	const timeoutMs = options.timeoutMs ?? OPENUNCENSORED_REQUEST_TIMEOUT_MS;
-	const defaultMaxTokens = options.defaultMaxTokens;
+	const defaultMaxTokens = resolveOpenUncensoredDefaultMaxTokens(options.defaultMaxTokens, environment);
 	const namesUrl = options.namesUrl;
 	const fixedStrategy = cleanHeaderValue(options.strategy);
 	const fixedCompliance = cleanHeaderValue(options.compliance);

@@ -14,6 +14,7 @@ import openUncensoredExtension, {
 	isOpenUncensoredOffline,
 	parseModelDisplayNames,
 	resolveInitialCredential,
+	resolveOpenUncensoredDefaultMaxTokens,
 	validateOpenUncensoredApiKey,
 } from "../src/index.ts";
 
@@ -127,7 +128,7 @@ test("catalog fetch maps pricing, limits, vision, reasoning and verified compat 
 	assert.equal(model.provider, "openuncensored");
 	assert.equal(model.baseUrl, BASE_URL);
 	assert.equal(model.contextWindow, 1_000_000);
-	assert.equal(model.maxTokens, 32_768);
+	assert.equal(model.maxTokens, 384_000);
 	assert.deepEqual(model.input, ["text", "image"]);
 	assert.deepEqual(model.cost, { input: 0.33, output: 1.32, cacheRead: 0.33, cacheWrite: 0 });
 	assert.equal(model.reasoning, true);
@@ -153,6 +154,59 @@ test("catalog fetch maps pricing, limits, vision, reasoning and verified compat 
 	const namesCall = calls.find((call) => call.url.toString() === NAMES_URL);
 	assert.ok(namesCall, "display names fetched from models.md");
 	assert.equal(namesCall.headers.get("authorization"), null, "API key must never be sent to the website host");
+});
+
+test("maxTokens prefers catalog limits, defaults to 384000, and honors env override", async () => {
+	const entries = [
+		catalogEntry({ id: "top-provider-limit", top_provider: { max_completion_tokens: 65536 }, max_completion_tokens: 32768, max_output_tokens: 16384 }),
+		catalogEntry({ id: "max-completion-limit", max_completion_tokens: 131072 }),
+		catalogEntry({ id: "max-output-limit", max_output_tokens: 49152 }),
+		catalogEntry({ id: "ctx-capped-limit", context_length: 100000, top_provider: { max_completion_tokens: 2000000 } }),
+		catalogEntry({ id: "default-limit" }),
+	];
+	const { fetchImplementation } = catalogFetch({ entries, namesStatus: 404 });
+	const models = await fetchOpenUncensoredModels({ signal: new AbortController().signal, fetch: fetchImplementation });
+	const byId = new Map(models.map((m) => [m.id, m]));
+	assert.equal(byId.get("top-provider-limit").maxTokens, 65536);
+	assert.equal(byId.get("max-completion-limit").maxTokens, 131072);
+	assert.equal(byId.get("max-output-limit").maxTokens, 49152);
+	assert.equal(byId.get("ctx-capped-limit").maxTokens, 100000);
+	assert.equal(byId.get("default-limit").maxTokens, 384000);
+
+	const customFallback = await fetchOpenUncensoredModels({
+		signal: new AbortController().signal,
+		fetch: fetchImplementation,
+		defaultMaxTokens: 100000,
+	});
+	assert.equal(customFallback.find((m) => m.id === "default-limit").maxTokens, 100000);
+	assert.equal(customFallback.find((m) => m.id === "top-provider-limit").maxTokens, 65536);
+
+	assert.equal(resolveOpenUncensoredDefaultMaxTokens(undefined, {}), 384000);
+	assert.equal(resolveOpenUncensoredDefaultMaxTokens(undefined, { OPENUNCENSORED_MAX_TOKENS: "96000" }), 96000);
+	assert.equal(resolveOpenUncensoredDefaultMaxTokens(50000, { OPENUNCENSORED_MAX_TOKENS: "96000" }), 50000);
+	for (const invalid of ["abc", "0", "-5", ""]) {
+		assert.equal(resolveOpenUncensoredDefaultMaxTokens(undefined, { OPENUNCENSORED_MAX_TOKENS: invalid }), 384000);
+	}
+
+	const provider = createOpenUncensoredProvider({
+		fetch: fetchImplementation,
+		environment: { OPENUNCENSORED_MAX_TOKENS: "96000" },
+	});
+	await provider.refreshModels(refreshContext());
+	assert.equal(provider.getModels().find((m) => m.id === "default-limit").maxTokens, 96000);
+	assert.equal(provider.getModels().find((m) => m.id === "top-provider-limit").maxTokens, 65536);
+
+	let registered;
+	await openUncensoredExtension(
+		{ registerProvider: (p) => { registered = p; } },
+		{
+			environment: { OPENUNCENSORED_MAX_TOKENS: "77777" },
+			fetch: fetchImplementation,
+			readStoredCredential: () => undefined,
+		},
+	);
+	assert.equal(registered.getModels().find((m) => m.id === "default-limit").maxTokens, 77777);
+	assert.equal(registered.getModels().find((m) => m.id === "max-completion-limit").maxTokens, 131072);
 });
 
 test("catalog fetch keeps working without a key and when display names fail", async () => {

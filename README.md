@@ -136,7 +136,15 @@ OpenUncensored 原生协议是 OpenAI Chat Completions（`POST /v1/chat/completi
 - `supportsUsageInStreaming: true`，不发送 `prompt_cache_key` / `prompt_cache_retention`（提示词缓存由服务端自动进行）。
 - 上下文超长时服务端返回 HTTP 400、`code: "context_length_exceeded"` 且消息含 `prompt is too long`，Pi 内置的 `isContextOverflow` 已能识别并触发压缩，无需自定义改写。
 
-输出上限方面，`/v1/models` 不发布 `max_output_tokens` 字段；扩展默认把 `maxTokens` 设为 `min(contextWindow, 32768)`（可通过创建选项 `defaultMaxTokens` 或 `models.json` 的 `modelOverrides` 调整）。`context_length` 缺失时回退为 `128000`。
+输出上限方面，`/v1/models`、OpenAPI `ModelCard` 和单模型模型卡目前都不发布每模型最大输出 token 字段；扩展优先使用目录中若存在的 `top_provider.max_completion_tokens`、`max_completion_tokens` 或 `max_output_tokens`，没有时默认把 `maxTokens` 设为 `min(contextWindow, 384000)`。OpenUncensored 网关对偏大的 `max_tokens` 不做预检报错，且按实际生成的 token 扣费（实测 `max_tokens=10000000` 短请求正常返回且只计实际生成量），因此调高默认上限不会多扣费，也不会放宽上下文窗口——Pi 每次请求会按 `min(model.maxTokens, contextWindow - 输入估算 - 4096)` 自动收缩。设大上限的作用只是避免长代码或长思考在 32K 处被 `finish_reason: "length"` 提前截断。`context_length` 缺失时回退为 `128000`。
+
+调整默认输出上限的优先级（从高到低）：目录自身的输出上限字段 > 创建选项 `defaultMaxTokens` > 环境变量 `OPENUNCENSORED_MAX_TOKENS` > 内置默认 `384000`；所有路径最终都受 `contextWindow` 和 Pi 的剩余上下文公式封顶。用环境变量调整示例：
+
+```bash
+export OPENUNCENSORED_MAX_TOKENS=65536
+```
+
+只想改个别模型的 `maxTokens` 时，仍推荐用 `models.json` 的 `modelOverrides`（如 `{"providers": {"openuncensored": {"modelOverrides": {"<model-id>": {"maxTokens": 65536}}}}}`）。
 
 ## 目录刷新与离线行为
 
