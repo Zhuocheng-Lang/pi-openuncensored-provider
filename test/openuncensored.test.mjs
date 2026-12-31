@@ -132,8 +132,16 @@ test("catalog fetch maps pricing, limits, vision, reasoning and verified compat 
 	assert.deepEqual(model.input, ["text", "image"]);
 	assert.deepEqual(model.cost, { input: 0.33, output: 1.32, cacheRead: 0.33, cacheWrite: 0 });
 	assert.equal(model.reasoning, true);
-	assert.deepEqual(model.thinkingLevelMap, { off: "none" });
-	assert.deepEqual(getSupportedThinkingLevels(model), ["off", "minimal", "low", "medium", "high"]);
+	assert.deepEqual(model.thinkingLevelMap, {
+		off: "none",
+		minimal: null,
+		low: "low",
+		medium: null,
+		high: "high",
+		xhigh: null,
+		max: "max",
+	});
+	assert.deepEqual(getSupportedThinkingLevels(model), ["off", "low", "high", "max"]);
 	assert.equal(model.compat.supportsStore, false);
 	assert.equal(model.compat.supportsDeveloperRole, false);
 	assert.equal(model.compat.supportsReasoningEffort, true);
@@ -154,6 +162,40 @@ test("catalog fetch maps pricing, limits, vision, reasoning and verified compat 
 	const namesCall = calls.find((call) => call.url.toString() === NAMES_URL);
 	assert.ok(namesCall, "display names fetched from models.md");
 	assert.equal(namesCall.headers.get("authorization"), null, "API key must never be sent to the website host");
+});
+
+test("thinkingLevelMap exposes upstream-supported levels per model family", async () => {
+	const cases = [
+		[{ id: "deepseek-rsi-thinking" }, ["off", "low", "high", "max"]],
+		[{ id: "deepseek-rsi" }, ["off", "low", "high", "max"]],
+		[{ id: "deepseek-v4.1-flash-1017-uncensored-thinking" }, ["off", "low", "high", "max"]],
+		[{ id: "custom-ds-alias", base_model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }, ["off", "low", "high", "max"]],
+		[{ id: "kimi-k3.1-pro-uncensored" }, ["off", "low", "high", "max"]],
+		[{ id: "glm-5.3-flash-uncensored" }, ["off", "low", "high", "max"]],
+		[{ id: "glm-5.3-uncensored" }, ["low", "high", "max"]],
+		[{ id: "glm-5.4-uncensored" }, ["low", "high", "max"]],
+		[{ id: "qwen4-35b-a3b-uncensored-thinking" }, ["off", "low", "high", "xhigh"]],
+		[{ id: "qwen3.8-27b-uncensored" }, ["off", "low", "medium", "xhigh"]],
+		[{ id: "muse-glimmer-1.5-30b-uncensored" }, ["low", "medium", "high", "xhigh"]],
+		[{ id: "nemochonk-nano-95b-a7b-uncensored-thinking" }, ["low", "high", "max"]],
+		[{ id: "deepseek-v4-pro-qwen3.5-9b-uncensored-heretic" }, ["off", "minimal", "low", "medium", "high"]],
+		[{ id: "custom-reasoning-model" }, ["off", "minimal", "low", "medium", "high"]],
+		[{ id: "mythomax-l2-13b" }, ["off"]],
+	];
+	const { fetchImplementation } = catalogFetch({
+		entries: cases.map(([overrides]) => catalogEntry(overrides)),
+		namesStatus: 404,
+	});
+	const models = await fetchOpenUncensoredModels({
+		signal: new AbortController().signal,
+		fetch: fetchImplementation,
+		namesUrl: null,
+	});
+	const byId = new Map(models.map((model) => [model.id, model]));
+	for (const [overrides, levels] of cases) {
+		const model = byId.get(overrides.id);
+		assert.deepEqual(getSupportedThinkingLevels(model), levels, overrides.id);
+	}
 });
 
 test("maxTokens prefers catalog limits, defaults to 384000, and honors env override", async () => {
@@ -401,6 +443,34 @@ test("refreshModels handles offline restore, non-clobbering of fresh initial mod
 	assert.deepEqual(provider.getModels().map((m) => m.id), [MODEL_ID, "mythomax-l2-13b"], "previous models stay intact");
 });
 
+test("offline restore refreshes stale stored thinkingLevelMap metadata", async () => {
+	const provider = createOpenUncensoredProvider({ environment: {} });
+	await provider.refreshModels(refreshContext({
+		allowNetwork: false,
+		stored: {
+			checkedAt: 1,
+			models: [
+				{ ...catalogEntry(), type: "chat", id: "deepseek-rsi-thinking", provider: "openuncensored", api: "openai-completions", baseUrl: BASE_URL, reasoning: true, thinkingLevelMap: { off: "none" }, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 4096 },
+			],
+		},
+	}));
+	const restored = provider.getModels()[0];
+	assert.deepEqual(getSupportedThinkingLevels(restored), ["off", "low", "high", "max"]);
+
+	const offlineNonReasoning = createOpenUncensoredProvider({ environment: {} });
+	await offlineNonReasoning.refreshModels(refreshContext({
+		allowNetwork: false,
+		stored: {
+			checkedAt: 1,
+			models: [
+				{ ...provider.getModels()[0], id: "mythomax-l2-13b", reasoning: false, thinkingLevelMap: { off: "none" } },
+			],
+		},
+	}));
+	assert.equal(offlineNonReasoning.getModels()[0].thinkingLevelMap, undefined);
+	assert.deepEqual(getSupportedThinkingLevels(offlineNonReasoning.getModels()[0]), ["off"]);
+});
+
 test("refreshModels with namesUrl null skips website fetch and restores empty provider from stored", async () => {
 	const requested = [];
 	const fetchImplementation = async (url) => {
@@ -494,7 +564,7 @@ test("thinking levels and routing headers map onto verified request fields", asy
 		]);
 	};
 
-	for (const reasoning of ["off", "minimal", "low", "medium", "high"]) {
+	for (const reasoning of ["off", "low", "high", "max"]) {
 		await provider.streamSimple(model, userContext(), {
 			apiKey: KEY,
 			maxTokens: 32,
@@ -502,9 +572,7 @@ test("thinking levels and routing headers map onto verified request fields", asy
 			fetch: captureFetch,
 		}).result();
 	}
-	assert.equal(seen[0].body.reasoning_effort, "none");
-	assert.equal(seen[1].body.reasoning_effort, "minimal");
-	assert.equal(seen[4].body.reasoning_effort, "high");
+	assert.deepEqual(seen.map((entry) => entry.body.reasoning_effort), ["none", "low", "high", "max"]);
 	for (const entry of seen) {
 		assert.equal(entry.headers.get("x-ou-strategy"), "cost");
 		assert.equal(entry.headers.get("x-ou-compliance"), "zdr");
@@ -530,6 +598,54 @@ test("thinking levels and routing headers map onto verified request fields", asy
 	assert.equal(seen.at(-1).headers.get("x-ou-strategy"), "latency", "per-model header wins over provider strategy option");
 
 	assert.throws(() => createOpenUncensoredProvider({ strategy: "cost\r\ninjected: yes" }), /printable ASCII/);
+});
+
+test("streamSimple maps and clamps Pi levels onto upstream reasoning_effort values", async () => {
+	const models = await fetchOpenUncensoredModels({
+		signal: new AbortController().signal,
+		fetch: catalogFetch({
+			entries: [
+				catalogEntry({ id: "deepseek-rsi-thinking" }),
+				catalogEntry({ id: "glm-5.4-uncensored" }),
+				catalogEntry({ id: "qwen4-35b-a3b-uncensored" }),
+			],
+			namesStatus: 404,
+		}).fetchImplementation,
+		namesUrl: null,
+	});
+	const byId = new Map(models.map((model) => [model.id, model]));
+	const provider = createOpenUncensoredProvider({ initialModels: models });
+
+	const wireEfforts = async (model, levels) => {
+		const sent = [];
+		for (const reasoning of levels) {
+			await provider.streamSimple(model, userContext(), {
+				apiKey: KEY,
+				maxTokens: 32,
+				...(reasoning !== undefined ? { reasoning } : {}),
+				fetch: async (_url, init) => {
+					sent.push(JSON.parse(init.body).reasoning_effort);
+					return sseResponse([
+						{ id: "c", object: "chat.completion.chunk", created: 1, model: model.id, choices: [{ index: 0, delta: { content: "OK" }, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6, cost: 0.00001 } },
+					]);
+				},
+			}).result();
+		}
+		return sent;
+	};
+
+	assert.deepEqual(
+		await wireEfforts(byId.get("deepseek-rsi-thinking"), ["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+		["none", "low", "low", "high", "high", "max", "max"],
+	);
+	assert.deepEqual(
+		await wireEfforts(byId.get("glm-5.4-uncensored"), [undefined, "off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+		[undefined, "low", "low", "low", "high", "high", "max", "max"],
+	);
+	assert.deepEqual(
+		await wireEfforts(byId.get("qwen4-35b-a3b-uncensored"), ["off", "low", "medium", "high", "xhigh", "max"]),
+		["none", "low", "high", "high", "xhigh", "xhigh"],
+	);
 });
 
 test("developer role converts to system and stream() also applies reported cost", async () => {

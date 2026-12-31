@@ -26,6 +26,7 @@ import {
 	OPENUNCENSORED_REQUEST_TIMEOUT_MS,
 	resolveOpenUncensoredBaseUrl,
 	resolveOpenUncensoredDefaultMaxTokens,
+	resolveOpenUncensoredThinkingLevelMap,
 	validateOpenUncensoredApiKey,
 } from "./openuncensored.ts";
 
@@ -152,7 +153,13 @@ function restoreStoredModels(stored: readonly AnyModel[]): OpenUncensoredModel[]
 		.filter((model): model is OpenUncensoredModel => isModelType(model, "chat")
 			&& model.provider === OPENUNCENSORED_PROVIDER_ID
 			&& model.api === "openai-completions")
-		.map((model) => ({ ...model }));
+		.map((model) => {
+			const restored = { ...model };
+			const thinkingLevelMap = resolveOpenUncensoredThinkingLevelMap(restored.id, undefined, restored.reasoning);
+			if (thinkingLevelMap) restored.thinkingLevelMap = thinkingLevelMap;
+			else delete restored.thinkingLevelMap;
+			return restored;
+		});
 }
 
 export function createOpenUncensoredProvider(

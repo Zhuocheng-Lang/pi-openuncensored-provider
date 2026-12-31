@@ -29,6 +29,7 @@ export {
 	parseModelDisplayNames,
 	resolveInitialCredential,
 	resolveOpenUncensoredDefaultMaxTokens,
+	resolveOpenUncensoredThinkingLevelMap,
 	validateOpenUncensoredApiKey,
 	OPENUNCENSORED_BASE_URL,
 	OPENUNCENSORED_DEFAULT_MAX_TOKENS,

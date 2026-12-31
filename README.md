@@ -9,7 +9,7 @@
 - 从 `GET /v1/models?available=true` 获取当前可用文本模型，自动映射上下文长度、输入价格、输出价格和图像输入能力。
 - 从公开的 `models.md` 表格补充人类可读显示名；该请求不携带 API key，失败时回退到根据模型 ID 生成的名称，不影响目录加载。
 - 复用 Pi 内置 Chat Completions 的文本、思考、工具调用、工具结果、图像输入、取消、重试和上下文溢出识别。
-- `off` 思考档位映射为 `reasoning_effort: "none"`，其余 `minimal` 至 `high` 档位原样传递。
+- 按模型家族映射上游支持的推理强度档位（如 DeepSeek-RSI / V4.1 Flash、Kimi K3.1 Pro 对应 `off / low / high / max`，Qwen4 对应 `off / low / high / xhigh`），未识别的推理模型回退为 `off` 发送 `none`、其余常用档位原样传递。
 - 流式响应的总费用采用服务端返回的实际扣费 `usage.cost`（设置 `usage.cost.totalFromProvider = true`），而不是仅凭目录价格估算。
 - 支持 `X-OU-Strategy` 与 `X-OU-Compliance` 请求头（通过环境变量或选项配置）。
 - 最近一次成功刷新的目录由 Pi 持久化；启动时的即时发现失败不会阻断 Pi 启动，离线时恢复缓存目录。
@@ -114,9 +114,23 @@ Pi 会把 `models.json` 的 `providers.openuncensored` 叠加在本扩展注册�
 ## 思考档位与模型行为
 
 - OpenUncensored 的目录同时包含普通 ID 和 `-thinking` 后缀 ID。实测两类模型在 `deepseek-v4.1-flash-1214` 上都默认输出思考，也都接受 `reasoning_effort: "none"` 关闭思考。
-- 扩展对绝大多数模型设置 `reasoning: true` 与 `thinkingLevelMap: { off: "none" }`：选 `off` 时发送 `reasoning_effort: "none"`，选 `minimal`/`low`/`medium`/`high` 时发送对应档位。`xhigh`/`max` 未默认开启（服务端虽对测试模型返回 200，但官方未承诺档位差异）。
+- 扩展通过 Pi 的 `thinkingLevelMap` 按上游模型卡与官方说明配置档位：映射为字符串的档位才会出现在 `/thinking` 候选中（`null` 表示该档位不开放），`xhigh`/`max` 只在映射到实际字符串时开放。不同模型家族的 Pi 可选档位与发送的 `reasoning_effort` 如下：
+
+| 模型家族（按模型 ID 或目录 `base_model` 识别） | `/thinking` 可选档位 | 发送的 `reasoning_effort` |
+|---|---|---|
+| DeepSeek-RSI（`deepseek-rsi*`）、DeepSeek V4.1 Flash 全系（`deepseek-v4.1-flash*` 及 `base_model` 匹配的衍生模型） | `off` / `low` / `high` / `max` | `none` / `low` / `high` / `max` |
+| Kimi K3.1 Pro（`kimi-k3.1-pro*`） | `off` / `low` / `high` / `max` | `none` / `low` / `high` / `max` |
+| GLM 5.3 Flash（`glm-5.3-flash*`） | `off` / `low` / `high` / `max` | `none` / `low` / `high` / `max` |
+| Qwen4（`qwen4-*`） | `off` / `low` / `high` / `xhigh` | `none` / `low` / `high` / `xhigh` |
+| Qwen3.8 27B（`qwen3.8-27b*`） | `off` / `low` / `medium` / `xhigh` | `none` / `low` / `medium` / `xhigh` |
+| GLM 5.3 完整版 / GLM 5.4（非 Flash 的 `glm-5.3*`、`glm-5.4*`） | `low` / `high` / `max` | `low` / `high` / `max` |
+| NemoChonk（`nemochonk*`） | `low` / `high` / `max` | `low` / `high` / `max` |
+| Muse Glimmer（`muse-glimmer*`） | `low` / `medium` / `high` / `xhigh` | `low` / `medium` / `high` / `xhigh` |
+| 其他未明确上游档位枚举的推理模型（回退） | `off` / `minimal` / `low` / `medium` / `high` | `none` / `minimal` / `low` / `medium` / `high` |
+
+- 当会话或设置中保存了当前模型不支持的 Pi 档位（例如从其他模型切到 `deepseek-rsi-thinking` 时保存的是 `minimal` 或 `medium`），Pi 的 `streamSimple` 会通过 `clampThinkingLevel` 自动收敛到最接近的开放档位（如 `minimal` → `low`、`medium` → `high`、`xhigh` → `max`），不会把不支持的原始档位发给上游。离线或目录拉取失败而恢复本地缓存目录时，扩展也会刷新缓存模型的 `thinkingLevelMap`，避免旧缓存继续提供错误档位。
 - 经典非推理模型族（`mythomax`、`cydonia`、`magnum`、`l3`/`l3.1`、`unslopnemo`、`venice-uncensored`）标记为 `reasoning: false`，`/thinking` 只提供 `off`。
-- 按官方文档说明，GLM 5.3 Flash 在关闭思考后偶尔仍会想一句，Muse Glimmer 和 NemoChonk 始终思考。这是模型/上游特性，不是参数未发送。
+- 按官方文档说明，GLM 5.3 Flash 在关闭思考（`none`）后偶尔仍会想一句；GLM 5.3 完整版、GLM 5.4、NemoChonk 和 Muse Glimmer 始终思考（上游未提供关闭档位，因此不提供 `off`）。这是模型/上游特性，不是参数未发送。
 
 ## 价格与扣费口径
 

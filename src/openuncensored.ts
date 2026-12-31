@@ -21,6 +21,7 @@ export type OpenUncensoredModelDescriptor = {
 	modality?: unknown;
 	input_modalities?: unknown;
 	output_modalities?: unknown;
+	base_model?: unknown;
 	context_length?: unknown;
 	max_completion_tokens?: unknown;
 	max_output_tokens?: unknown;
@@ -160,6 +161,90 @@ export function parseModelDisplayNames(markdown: string): Map<string, string> {
 	return names;
 }
 
+type ThinkingLevelMap = NonNullable<OpenUncensoredModel["thinkingLevelMap"]>;
+
+function lowHighMaxThinkingMap(offValue: "none" | null): ThinkingLevelMap {
+	return {
+		off: offValue,
+		minimal: null,
+		low: "low",
+		medium: null,
+		high: "high",
+		xhigh: null,
+		max: "max",
+	};
+}
+
+export function resolveOpenUncensoredThinkingLevelMap(
+	id: string,
+	baseModel?: unknown,
+	reasoning = true,
+): ThinkingLevelMap | undefined {
+	if (!reasoning || NON_REASONING_ID.test(id)) return undefined;
+	const normalizedId = id.trim().toLowerCase();
+	const base = typeof baseModel === "string" ? baseModel.toLowerCase() : "";
+	const inFamily = (idPattern: RegExp, baseToken: string): boolean =>
+		idPattern.test(normalizedId) || base.includes(baseToken);
+
+	// DeepSeek V4.1 Flash / RSI template levels: low (50), high (75, default), max (100).
+	if (inFamily(/^(?:deepseek-rsi|deepseek-v4\.1-flash)(?:$|-)/, "deepseek-v4.1-flash")) {
+		return lowHighMaxThinkingMap("none");
+	}
+	// Kimi K3.1 Pro upstream levels: low, high, max (default max).
+	if (inFamily(/^kimi-k3\.1-pro(?:$|-)/, "kimi-k3.1-pro")) {
+		return lowHighMaxThinkingMap("none");
+	}
+	// Qwen4 upstream levels: low, high, xhigh.
+	if (inFamily(/^qwen4(?:$|-)/, "qwen4-")) {
+		return {
+			off: "none",
+			minimal: null,
+			low: "low",
+			medium: null,
+			high: "high",
+			xhigh: "xhigh",
+			max: null,
+		};
+	}
+	// Qwen3.8 27B upstream levels: low, medium, xhigh (default xhigh).
+	if (inFamily(/^qwen3\.8-27b(?:$|-)/, "qwen3.8-27b")) {
+		return {
+			off: "none",
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: null,
+			xhigh: "xhigh",
+			max: null,
+		};
+	}
+	// Muse Glimmer upstream levels: low, medium, high, xhigh; reasoning cannot be disabled.
+	if (inFamily(/^muse-glimmer(?:$|-)/, "muse-glimmer")) {
+		return {
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: null,
+		};
+	}
+	// GLM 5.3 Flash accepts low, high, max on OpenUncensored, which also normalizes "none".
+	if (inFamily(/^glm-5\.3-flash(?:$|-)/, "glm-5.3-flash")) {
+		return lowHighMaxThinkingMap("none");
+	}
+	// GLM 5.3 (full) / 5.4 and NemoChonk accept low, high, max and always reason.
+	if (
+		inFamily(/^glm-5\.[34](?:$|-)/, "glm-5.3") ||
+		base.includes("glm-5.4") ||
+		inFamily(/^nemochonk(?:$|-)/, "nemochonk")
+	) {
+		return lowHighMaxThinkingMap(null);
+	}
+	return { off: "none" };
+}
+
 function toPiModel(
 	descriptor: OpenUncensoredModelDescriptor,
 	baseUrl: string,
@@ -183,6 +268,7 @@ function toPiModel(
 	const inputCost = perMillionPrice(pricing.prompt);
 	const outputCost = perMillionPrice(pricing.completion);
 	const reasoning = !NON_REASONING_ID.test(id);
+	const thinkingLevelMap = resolveOpenUncensoredThinkingLevelMap(id, descriptor.base_model, reasoning);
 
 	return {
 		type: "chat",
@@ -192,7 +278,7 @@ function toPiModel(
 		provider: OPENUNCENSORED_PROVIDER_ID,
 		baseUrl,
 		reasoning,
-		...(reasoning ? { thinkingLevelMap: { off: "none" } } : {}),
+		...(thinkingLevelMap ? { thinkingLevelMap } : {}),
 		input,
 		// List endpoint omits cache rates; live responses replace total with the billed usage.cost.
 		cost: { input: inputCost, output: outputCost, cacheRead: inputCost, cacheWrite: 0 },

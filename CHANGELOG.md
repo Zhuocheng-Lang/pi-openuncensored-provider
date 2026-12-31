@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.3] - 2026-12-31
+
+- Fix reasoning-effort mappings to match each model family's actual upstream levels via `thinkingLevelMap` (using `null` to hide unsupported Pi levels and mapping `xhigh`/`max` where supported) instead of offering `minimal`–`high` for every reasoning model. For example, `deepseek-rsi-thinking` now offers `off / low / high / max` and sends `reasoning_effort` `none` / `low` / `high` / `max`.
+- Refresh `thinkingLevelMap` when restoring cached models offline so previously persisted catalogs pick up the corrected mappings.
+
 ## [0.1.2] - 2026-12-30
 
 - Default model `maxTokens` raised from 32,768 to 384,000 (capped by `contextWindow`), because OpenUncensored model cards do not publish a per-model output limit and bill per actual generated tokens.
